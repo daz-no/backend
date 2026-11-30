@@ -2,6 +2,9 @@ const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const { validateRuntime } = require('./config/runtime');
 
+const mongoose = require('mongoose');
+mongoose.set('updatePipeline', true);
+
 /**
  * Startup repair job — runs once after DB connects.
  * Scans for completed Installations with no linked MaintenanceSchedule and
@@ -103,7 +106,6 @@ async function startServer() {
   require('./models/PurchaseRequest');
 
   const app = require('./app');
-  const mongoose = require('mongoose');
   await require('./config/db')();
   await runStartupRepair();
   const stopJobs = require('./jobs').startBackgroundJobs();

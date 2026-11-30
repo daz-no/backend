@@ -3,6 +3,7 @@ function startBackgroundJobs() {
   if (!jobsEnabled()) return () => {};
   const jobs = [
     require('./paymentAutoCancelJob').schedulePaymentAutoCancelJob(),
+    require('./rejectedRequestCleanupJob').scheduleRejectedRequestCleanupJob(),
     require('../modules/finance/invoice.controller').scheduleInvoiceReminders(),
     require('../modules/finance/inspectionTicket.controller').scheduleFinanceInspectionReminders(),
     require('../modules/shared/inspection/inspectionTicket.controller').scheduleInspectionReminders(),
