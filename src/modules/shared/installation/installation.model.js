@@ -146,11 +146,26 @@ installationSchema.pre('save', async function (next) {
     // Generate unique MS- ID using the shared Counter model
     const CounterModel = mongoose.model('Counter');
 
-    const msCounter = await CounterModel.findOneAndUpdate(
+    let msCounter = await CounterModel.findOneAndUpdate(
       { _id: 'maintenanceScheduleTicket' },
       { $inc: { seq: 1 } },
       { new: true, upsert: true }
     );
+
+    if (!msCounter) {
+      await CounterModel.updateOne(
+        { _id: 'maintenanceScheduleTicket' },
+        { $set: { seq: 1000 } },
+        { upsert: true }
+      );
+      msCounter = { seq: 1000 };
+    } else if (msCounter.seq < 1000) {
+      msCounter = await CounterModel.findOneAndUpdate(
+        { _id: 'maintenanceScheduleTicket' },
+        { $set: { seq: 1000 } },
+        { new: true }
+      );
+    }
 
     const ticketId = `MS-${String(msCounter.seq).padStart(4, '0')}`;
 
