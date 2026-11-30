@@ -2,6 +2,7 @@
 const mongoose = require('mongoose');
 const { Schema } = mongoose;
 require('../../../models/counter.model');
+require('../maintenance/maintenanceSchedule.model');
 const installationSchema = new Schema(
   {
     ticketId: { type: String, unique: true },
