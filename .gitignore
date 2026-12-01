@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# macOS
+.DS_Store
+
+# Build output
+dist/
+
+# Logs
+logs/
+*.log
+
+# Test output
+coverage/
+
+# Local credentials and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Temporary / backup files
+*.swp
+*.bak
+*.tmp
+*.orig
+*.rej
+
+# Testings
+test/
+postman/
+seed/
+
+#firebase service account
+firebase-service-account.json
