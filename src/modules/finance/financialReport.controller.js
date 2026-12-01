@@ -5,6 +5,10 @@ const getOrderModel = () => { try { return mongoose.model("Order"); } catch { re
 const getTicketModel = () => { try { return mongoose.model("InspectionTicket"); } catch { return null; } };
 const getServiceTicket = () => { try { return mongoose.model("ServiceTicket"); } catch { return null; } };
 const getPurchaseRequestModel = () => { try { return mongoose.model("PurchaseRequest"); } catch { return null; } };
+const getMaintenanceModel = () => {
+  try { return mongoose.model("Maintenance"); }
+  catch { return require("../shared/maintenance/maintenance.model"); }
+};
 
 const getLCharge = async (name) => {
   try {
@@ -75,7 +79,7 @@ exports.getRevenueSummary = async (req, res) => {
   // Maintenance revenue — from the Maintenance collection
 let serviceRevenue = 0;
 try {
-  const Maintenance = mongoose.model("Maintenance");
+  const Maintenance = getMaintenanceModel();
   const approvedMaintenance = await Maintenance.find({
     status: "Finance Approved",
     updatedAt: { $gte: start, $lte: end }
@@ -216,7 +220,7 @@ async function getMonthlyBreakdown(Invoice, months) {
   // 4. Maintenance revenue
 let service = 0;
 try {
-  const Maintenance = mongoose.model("Maintenance");
+  const Maintenance = getMaintenanceModel();
   const maints = await Maintenance.find({
     status: "Finance Approved",
     updatedAt: { $gte: start, $lte: end }
@@ -227,16 +231,18 @@ try {
     // 5. Purchase expenses
     let purchase = 0;
     try {
-      const PurchaseRequest = mongoose.model("L_PurchaseRequest");
-      const purchases = await PurchaseRequest.find({
-        status: { $in: ["APPROVED", "approved"] },
-        $or: [
-          { approvedAt: { $gte: start, $lte: end } },
-          { approvedAt: { $exists: false }, updatedAt: { $gte: start, $lte: end } },
-          { approvedAt: null, updatedAt: { $gte: start, $lte: end } },
-        ]
-      });
-      purchase = purchases.reduce((s, p) => s + (p.totalAmount || p.totalEstimate || 0), 0);
+      const PurchaseRequest = getPurchaseRequestModel();
+      if (PurchaseRequest) {
+        const purchases = await PurchaseRequest.find({
+          status: { $in: ["APPROVED", "approved"] },
+          $or: [
+            { approvedAt: { $gte: start, $lte: end } },
+            { approvedAt: { $exists: false }, updatedAt: { $gte: start, $lte: end } },
+            { approvedAt: null, updatedAt: { $gte: start, $lte: end } },
+          ]
+        });
+        purchase = purchases.reduce((s, p) => s + (p.totalAmount || p.totalEstimate || 0), 0);
+      }
     } catch {}
 
     result.push({
@@ -430,41 +436,33 @@ exports.getPaymentCollections = async (req, res) => {
       }
     }
 
-    const getMaintenanceModel = () => {
-  try { return mongoose.model("Maintenance"); }
-  catch {
-    const s = new mongoose.Schema({
-      customerId: mongoose.Schema.Types.ObjectId,
-      status: String,
-      paymentAmount: Number,
-    }, { strict: false, timestamps: true });
-    return mongoose.model("Maintenance", s, "maintenances");
-  }
-};
-
-// 4. Maintenance payments
-const Maintenance = getMaintenanceModel();
-const maints = await Maintenance.find({
-  status: "Finance Approved",
-  updatedAt: { $gte: start, $lte: end },
-});
-for (const m of maints) {
-  let customerName = "-";
-  try {
-    const User = mongoose.model("User");
-    const user = await User.findById(m.customerId);
-    if (user) customerName = `${user.fullName || ""} ${user.lastName || ""}`.trim();
-  } catch {}
-  collections.push({
-    date:      m.updatedAt,
-    type:      "Maintenance Fee",
-    reference: m.ticketId || `MNT-${m._id.toString().slice(-6).toUpperCase()}`,
-    customer:  customerName,
-    amount:    m.paymentAmount || 0,
-    method:    "Bank Transfer",
-    status:    "Approved",
-  });
-}
+    // 4. Maintenance payments
+    try {
+      const Maintenance = getMaintenanceModel();
+      const maints = await Maintenance.find({
+        status: "Finance Approved",
+        updatedAt: { $gte: start, $lte: end },
+      });
+      for (const m of maints) {
+        let customerName = "-";
+        try {
+          const User = mongoose.model("User");
+          const user = await User.findById(m.customerId);
+          if (user) customerName = `${user.fullName || ""} ${user.lastName || ""}`.trim();
+        } catch {}
+        collections.push({
+          date:      m.updatedAt,
+          type:      "Maintenance Fee",
+          reference: m.ticketId || `MNT-${m._id.toString().slice(-6).toUpperCase()}`,
+          customer:  customerName,
+          amount:    m.paymentAmount || 0,
+          method:    "Bank Transfer",
+          status:    "Approved",
+        });
+      }
+    } catch (e) {
+      console.error("Maintenance collections calc failed:", e.message);
+    }
 
     // 5. Purchase Request expenses (money going OUT — negative)
     const PurchaseRequest = getPurchaseRequestModel();

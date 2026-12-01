@@ -66,6 +66,14 @@ describe('Purchase Request Schema Ownership and Single-Writer Contract (AR-03 / 
     const originalOrderFind = Order ? Order.find : null;
     if (Order) Order.find = async () => [];
 
+    const Maintenance = require('../../src/modules/shared/maintenance/maintenance.model');
+    const originalMaintenanceFind = Maintenance.find;
+    Maintenance.find = async () => [];
+
+    const LCharge = mongoose.models.L_Charge;
+    const originalLChargeFindOne = LCharge ? LCharge.findOne : null;
+    if (LCharge) LCharge.findOne = async () => null;
+
     const mockPurchases = [
       {
         _id: new mongoose.Types.ObjectId(),
@@ -152,6 +160,8 @@ describe('Purchase Request Schema Ownership and Single-Writer Contract (AR-03 / 
       if (Ticket && originalTicketFind) Ticket.find = originalTicketFind;
       if (ServiceTicket && originalServiceTicketFind) ServiceTicket.find = originalServiceTicketFind;
       if (Order && originalOrderFind) Order.find = originalOrderFind;
+      Maintenance.find = originalMaintenanceFind;
+      if (LCharge && originalLChargeFindOne) LCharge.findOne = originalLChargeFindOne;
     }
   });
 });
