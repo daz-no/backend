@@ -5,10 +5,9 @@ const Inspection = require('../inspection/inspectionTicket.model');
 const Maintenance = require('../maintenance/maintenance.model');
 const ServiceReport = require('../../technician/technician.model');
 const Customer = require('../../user/user.model');
-const { getLocalApiBaseUrl, DEFAULT_TEAM_NAME } = require('../../../config/app.config');
+const { getLocalApiBaseUrl } = require('../../../config/app.config');
 const { INTERNAL_FETCH_TIMEOUT_MS } = require('../../../config/defaults.config');
 const {
-  getRequestedTeamName,
   matchesJobTeam,
   getAssignmentLabel,
   matchesTeamName,
@@ -168,8 +167,14 @@ const findTaskRecord = async (Model, id) => {
     query
       .populate('serviceTicketId', 'acUnitModel productType')
       .populate('orderId', 'itemName productType');
-  } else if (Model.modelName === 'Installation' || Model.modelName === 'InspectionTicket') {
+  } else if (Model.modelName === 'Installation') {
+    query
+      .populate('orderId', 'itemName productType')
+      .populate('assignedTeamId', 'teamName');
+  } else if (Model.modelName === 'InspectionTicket') {
     query.populate('orderId', 'itemName productType');
+  } else if (Model.modelName === 'Maintenance') {
+    query.populate('assignedTeamId', 'teamName');
   }
 
   return query.lean();
@@ -191,7 +196,7 @@ const loadTaskDetails = async (id, teamName) => {
  */
 exports.getCustomerHistory = async (req, res) => {
   try {
-    const requestedTeamName = getRequestedTeamName(req, DEFAULT_TEAM_NAME);
+    const requestedTeamName = String(req?.query?.teamName || '').trim();
     const visibleStatuses = STATUS_GROUPS.EXECUTION_VISIBLE;
 
     const id = String(req.params.id || '').trim();
@@ -236,8 +241,8 @@ exports.getCustomerHistory = async (req, res) => {
       return res.status(404).json({ success: false, message: 'No record found for the provided source and id.' });
     }
 
-    const anchorTeamLabel = getAssignmentLabel(anchor);
-    if (anchorTeamLabel && !matchesTeamName(anchorTeamLabel, requestedTeamName)) {
+    const anchorTeamLabel = anchor.assignedTeamId?.teamName || getAssignmentLabel(anchor);
+    if (requestedTeamName && anchorTeamLabel && !matchesTeamName(anchorTeamLabel, requestedTeamName)) {
       return res.status(404).json({ success: false, message: 'No record found for the provided source and id.' });
     }
 
@@ -247,7 +252,7 @@ exports.getCustomerHistory = async (req, res) => {
 
     const customerDoc = await resolveCustomerById(anchorCustomerId);
     const customerDetails = buildCustomerDetails(customerDoc, anchor.fullName || 'Unknown Customer');
-    const taskDetails = await loadTaskDetails(id, requestedTeamName);
+    const taskDetails = requestedTeamName ? await loadTaskDetails(id, requestedTeamName) : null;
     const resolvedCustomer = taskDetails?.customer || null;
     const fullName = resolvedCustomer?.fullName || customerDetails.fullName;
     const customerAddress = resolvedCustomer?.address || customerDetails.address || anchor.location || '-';
@@ -278,7 +283,6 @@ exports.getCustomerHistory = async (req, res) => {
         ...customerQuery,
         status: { $in: visibleStatuses }
       })
-        .populate('assignedTeam', 'teamName')
         .populate('serviceTicketId', 'acUnitModel productType')
         .populate('orderId', 'itemName productType')
         .lean(),
@@ -286,20 +290,21 @@ exports.getCustomerHistory = async (req, res) => {
         ...customerQuery,
         status: { $in: visibleStatuses }
       })
-        .populate('assignedTeam', 'teamName')
+        .populate('assignedTeamId', 'teamName')
         .populate('orderId', 'itemName productType')
         .lean(),
       Inspection.find({
         ...customerQuery,
         status: { $in: visibleStatuses }
       })
-        .populate('assignedTeam', 'teamName')
         .populate('orderId', 'itemName productType')
         .lean(),
       Maintenance.find({
         ...customerQuery,
         status: { $in: visibleStatuses }
-      }).populate('assignedTeam', 'teamName').lean()
+      })
+        .populate('assignedTeamId', 'teamName')
+        .lean()
     ]);
 
     const filteredServices = services.filter(isSameCustomer);
@@ -307,10 +312,17 @@ exports.getCustomerHistory = async (req, res) => {
     const filteredInspections = inspections.filter(isSameCustomer);
     const filteredMaintenances = maintenances.filter(isSameCustomer);
 
-    const teamFilteredServices = filteredServices.filter(item => matchesJobTeam(item, requestedTeamName));
-    const teamFilteredInstallations = filteredInstallations.filter(item => matchesJobTeam(item, requestedTeamName));
-    const teamFilteredInspections = filteredInspections.filter(item => matchesJobTeam(item, requestedTeamName));
-    const teamFilteredMaintenances = filteredMaintenances.filter(item => matchesJobTeam(item, requestedTeamName));
+    const matchesRequestedTeam = (item) => {
+      if (!requestedTeamName) return true;
+      const populatedTeam = item.assignedTeamId?.teamName;
+      if (populatedTeam && matchesTeamName(populatedTeam, requestedTeamName)) return true;
+      return matchesJobTeam(item, requestedTeamName);
+    };
+
+    const teamFilteredServices = filteredServices.filter(matchesRequestedTeam);
+    const teamFilteredInstallations = filteredInstallations.filter(matchesRequestedTeam);
+    const teamFilteredInspections = filteredInspections.filter(matchesRequestedTeam);
+    const teamFilteredMaintenances = filteredMaintenances.filter(matchesRequestedTeam);
 
     const latestInstallation = teamFilteredInstallations
       .slice()
@@ -342,7 +354,7 @@ exports.getCustomerHistory = async (req, res) => {
         status: normalizedStatus,
         assignedTeam: type === REQUEST_TYPES.INSPECTION
           ? DEFAULTS.INSPECTION_TEAM_NAME
-          : (item.assignedTeam?.teamName || item.assignedTeamName || getAssignmentLabel(item) || DEFAULTS.UNASSIGNED),
+          : (item.assignedTeamId?.teamName || item.assignedTeam?.teamName || item.assignedTeamName || getAssignmentLabel(item) || DEFAULTS.UNASSIGNED),
         warrantyStatus: type === REQUEST_TYPES.INSPECTION
           ? 'Warranty Period not started yet'
           : type === REQUEST_TYPES.INSTALLATION
