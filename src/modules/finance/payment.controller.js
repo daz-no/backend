@@ -140,6 +140,7 @@ exports.approvePayment = async (req, res) => {
       {
         status: "Payment Confirmed",
         paymentStatus: "Approved",   // keep both fields in sync
+        orderStatus: "Payment Confirmed",
         rejectionReason: null,
       },
       { new: true }

@@ -1,9 +1,11 @@
+const mongoose = require('mongoose');
 const DispatchOrder = require('../../../models/DispatchOrder');
 const Inventory = require('../../../models/Inventory');
 const Activity = require('../../../models/Activity');
 const Order = require('../../../models/Order');
 const InstallationOrder = require('../../../models/installationOrder.model');
 const { buildDispatchMutation } = require('../../../utils/dispatch-workflow');
+const { STOCK_STATUS_PIPELINE_EXPR } = require('../../../utils/inventory-domain');
 const {
   serviceError, runInTransaction, assertRole, actorName, generateReference,
 } = require('./shared');
@@ -22,17 +24,44 @@ const {
 async function shiftDispatchStock(items, sign, session) {
   for (const item of items) {
     const delta = sign * item.qty;
-    const query = { sku: item.sku };
-    if (sign < 0) query.available = { $gte: item.qty };
+    const skuOrId = mongoose.Types.ObjectId.isValid(item.sku)
+      ? { $or: [{ sku: item.sku }, { _id: item.sku }] }
+      : { sku: item.sku };
+    const query = sign < 0
+      ? { ...skuOrId, available: { $gte: item.qty } }
+      : skuOrId;
     const updated = await Inventory.findOneAndUpdate(
       query,
-      { $inc: { available: delta } },
-      { session },
+      [
+        { $set: { available: { $add: ['$available', delta] } } },
+        { $set: { status: STOCK_STATUS_PIPELINE_EXPR } },
+      ],
+      { returnDocument: 'after', session, updatePipeline: true },
     );
     if (!updated && sign < 0) {
       throw serviceError(`Insufficient stock for ${item.sku}`, 409, 'INSUFFICIENT_STOCK');
     }
   }
+}
+
+const ORDER_STATUS_FOR_DISPATCH = {
+  'to-pack': 'Payment Confirmed',
+  ready: 'Inventory Approved',
+  'in-transit': 'Shipped',
+  completed: 'Delivered',
+};
+
+async function syncParentCustomerOrder(order, updatedDispatch, nextStatus, sessionOpt) {
+  if (order.sourceOrderType !== 'Order' || !order.sourceOrderId) return;
+  const orderStatus = ORDER_STATUS_FOR_DISPATCH[nextStatus];
+  if (!orderStatus) return;
+  const $set = { orderStatus };
+  if (updatedDispatch.trackId) $set.deliveryTrackingId = updatedDispatch.trackId;
+  if (nextStatus === 'completed') $set.status = 'Completed';
+  else if (orderStatus === 'Payment Confirmed' || orderStatus === 'Inventory Approved' || orderStatus === 'Shipped') {
+    $set.status = 'Confirmed';
+  }
+  await Order.findByIdAndUpdate(order.sourceOrderId, { $set }, sessionOpt);
 }
 
 function toDeliveryDetails(shipping) {
@@ -126,6 +155,13 @@ exports.createDispatchOrderFromOrder = async (order, customerName) => {
   if (alreadyQueued) return null;
 
   const deliveryDetails = toDeliveryDetails(order.shippingDetails);
+  const productIds = buyOnlyItems
+    .map((item) => String(item.productId || ''))
+    .filter((id) => mongoose.Types.ObjectId.isValid(id));
+  const inventoryDocs = productIds.length
+    ? await Inventory.find({ _id: { $in: productIds } }, '_id sku').lean()
+    : [];
+  const skuById = new Map(inventoryDocs.map((doc) => [String(doc._id), doc.sku]));
 
   const [dispatchOrder] = await DispatchOrder.create([{
     orderId: generateReference('DSP'),
@@ -137,7 +173,7 @@ exports.createDispatchOrderFromOrder = async (order, customerName) => {
     type: 'Buy Only Order',
     items: buyOnlyItems.map((item) => ({
       name: item.name,
-      sku: item.productId || item.name,
+      sku: skuById.get(String(item.productId || '')) || item.sku || item.productId || item.name,
       qty: item.quantity,
     })),
   }]);
@@ -178,6 +214,7 @@ exports.updateOrder = async (id, data, user, options = {}) => {
         await shiftDispatchStock(order.items, 1, session);
         stockMoved = true;
       }
+      await syncParentCustomerOrder(order, updated, mutation.nextStatus, sessionOpt);
     }
     if (mutation.transitioned) {
       await Activity.create([{
