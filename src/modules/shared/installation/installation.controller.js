@@ -54,9 +54,14 @@ exports.getAllInstallations = async (req, res) => {
         .filter((value) => value !== undefined && value !== null)
         .map((value) => String(value))
     ));
+    const teamQueryIds = teamIds.flatMap((idStr) => (
+      mongoose.Types.ObjectId.isValid(idStr)
+        ? [idStr, new mongoose.Types.ObjectId(idStr)]
+        : [idStr]
+    ));
 
-    const teams = teamIds.length > 0
-      ? await TechTeam.collection.find({ _id: { $in: teamIds } }).toArray()
+    const teams = teamQueryIds.length > 0
+      ? await TechTeam.collection.find({ _id: { $in: teamQueryIds } }).toArray()
       : [];
     const teamById = new Map(teams.map((team) => [String(team._id), team]));
 
@@ -236,7 +241,7 @@ exports.completeInstallation = async (req, res) => {
     await installation.save(); // Hook runs here — any hook error is now propagated as a thrown exception
 
     // Reload to confirm maintenanceScheduleId was linked by the hook
-    const finalizedInstallation = await Installation.findOne({ $or: [{ _id: id }, { ticketId: id }, { orderId: id }] }).populate('maintenanceScheduleId');
+    const finalizedInstallation = await Installation.findById(installation._id).populate('maintenanceScheduleId');
 
     const scheduleCreated = !!finalizedInstallation.maintenanceScheduleId;
 
