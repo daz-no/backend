@@ -3,7 +3,7 @@ services:
     name: airlux-demo-api
     runtime: node
     plan: free
-    branch: dev
+    branch: main
     buildCommand: npm ci --omit=dev
     startCommand: npm start
     healthCheckPath: /healthz
