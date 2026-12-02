@@ -147,8 +147,14 @@ function initializeFirebaseAdmin() {
 
   const resolvedPath = path.isAbsolute(credentialsPath) ? credentialsPath : path.resolve(credentialsPath);
   const serviceAccount = JSON.parse(fs.readFileSync(resolvedPath, "utf8"));
+  const credentialProjectId = serviceAccount?.project_id ?? serviceAccount?.projectId;
+  const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
+  if (projectId && projectId !== credentialProjectId) {
+    throw new Error("Firebase Admin credentials do not match FIREBASE_PROJECT_ID.");
+  }
 
   admin.initializeApp({
+    projectId: projectId || credentialProjectId,
     credential: admin.credential.cert(serviceAccount)
   });
 }
@@ -162,7 +168,7 @@ async function verifyFirebaseGoogleToken(idToken) {
   initializeFirebaseAdmin();
   const decodedToken = await admin.auth().verifyIdToken(idToken);
 
-  if (decodedToken.firebase?.sign_in_provider && decodedToken.firebase.sign_in_provider !== "google.com") {
+  if (decodedToken.firebase?.sign_in_provider !== "google.com" || decodedToken.email_verified !== true) {
     throw new Error("Google sign-in token is invalid");
   }
 
