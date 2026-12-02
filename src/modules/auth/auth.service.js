@@ -2,7 +2,6 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const fs = require("fs");
-const path = require("path");
 const admin = require("firebase-admin");
 const nodemailer = require('../../config/mailer');
 const User = require("../../models/User");
@@ -139,34 +138,30 @@ function initializeFirebaseAdmin() {
     return;
   }
 
-  const credentialsPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH || process.env.GOOGLE_APPLICATION_CREDENTIALS;
-
-  if (!credentialsPath) {
-    throw new Error("Firebase admin credentials are not configured. Set FIREBASE_SERVICE_ACCOUNT_PATH or GOOGLE_APPLICATION_CREDENTIALS.");
-  }
-
-  const resolvedPath = path.isAbsolute(credentialsPath) ? credentialsPath : path.resolve(credentialsPath);
-  const serviceAccount = JSON.parse(fs.readFileSync(resolvedPath, "utf8"));
-  const credentialProjectId = serviceAccount?.project_id ?? serviceAccount?.projectId;
   const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
-  if (projectId && projectId !== credentialProjectId) {
-    throw new Error("Firebase Admin credentials do not match FIREBASE_PROJECT_ID.");
+  if (projectId) {
+    // ID token verification uses Firebase's public signing certificates.
+    admin.initializeApp({ projectId });
+    return;
   }
 
+  const credentialsPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH || process.env.GOOGLE_APPLICATION_CREDENTIALS;
+  if (!credentialsPath || !fs.existsSync(credentialsPath)) {
+    throw new Error("Firebase authentication is not configured. Set FIREBASE_PROJECT_ID.");
+  }
+  const serviceAccount = JSON.parse(fs.readFileSync(credentialsPath, "utf8"));
   admin.initializeApp({
-    projectId: projectId || credentialProjectId,
     credential: admin.credential.cert(serviceAccount)
   });
 }
 
-async function verifyFirebasePhoneToken(idToken) {
+async function verifyFirebaseIdToken(idToken) {
   initializeFirebaseAdmin();
   return admin.auth().verifyIdToken(idToken);
 }
 
 async function verifyFirebaseGoogleToken(idToken) {
-  initializeFirebaseAdmin();
-  const decodedToken = await admin.auth().verifyIdToken(idToken);
+  const decodedToken = await verifyFirebaseIdToken(idToken);
 
   if (decodedToken.firebase?.sign_in_provider !== "google.com" || decodedToken.email_verified !== true) {
     throw new Error("Google sign-in token is invalid");
@@ -284,7 +279,7 @@ exports.signup = async (authInput, fullName, password, options = {}) => {
     let firebaseVerified = false;
 
     if (options.firebaseIdToken) {
-      const decodedToken = await verifyFirebasePhoneToken(options.firebaseIdToken);
+      const decodedToken = await verifyFirebaseIdToken(options.firebaseIdToken);
 
       if (!decodedToken.phone_number) {
         throw new Error("Firebase verification did not include a phone number");
