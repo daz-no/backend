@@ -14,9 +14,8 @@ Import `render.yaml` into Render and set its required secrets. Use a separate At
 
 ### Firebase Authentication
 
-1. In the same Firebase project used by the frontend Web app, open Project settings → Service accounts and generate an Admin SDK private key. [Firebase Admin setup](https://firebase.google.com/docs/admin/setup)
-2. In Render, open the `airlux-demo-api` service and upload the key JSON under Environment → Secret Files as `firebase-service-account.json`. Set `FIREBASE_SERVICE_ACCOUNT_PATH` to `/etc/secrets/firebase-service-account.json`. For local development, set this variable in `.env` to the local file path. [Render secret files](https://render.com/docs/configure-environment-variables#secret-files)
-3. Set `FIREBASE_PROJECT_ID` to the frontend config's `projectId` and deploy. The API checks that the credential belongs to that project before verifying Firebase tokens. After the frontend deploy, verify first-time and returning Google sign-in against the live site.
+1. Set `FIREBASE_PROJECT_ID` to the frontend Firebase Web app's `projectId` in the `airlux-demo-api` Render service. For local development, set it in `.env`. The API verifies Firebase ID tokens for that project using Google's public signing certificates. [Firebase ID token verification](https://firebase.google.com/docs/auth/admin/verify-id-tokens)
+2. Deploy the API and verify first-time and returning Google sign-in against the live site. You can remove the old `FIREBASE_SERVICE_ACCOUNT_PATH` setting once the project ID is configured.
 
 ## Demo fixtures and known checks
 After configuring only an isolated demo database, set `DEMO_PASSWORD` (at least 12 characters) and run `npm run seed:demo`. This creates `customer@airlux.example`, `finance@airlux.example`, and `inventory@airlux.example`, plus four synthetic dispatch records. It does not delete existing records and grants no super-admin account. Do not expose real data alongside shared demo accounts.
